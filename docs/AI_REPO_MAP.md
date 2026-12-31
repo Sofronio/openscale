@@ -15,6 +15,7 @@ Local build, flash, OTA, editor, cache, and CAD files are omitted unless they ar
 | Global firmware state | `include/parameter.h`, then every reader and writer | `docs/AI_FIRMWARE_NOTES.md` |
 | Main loop, buttons, weighing, OLED | `docs/AI_DISPLAY_NOTES.md`, `src/hds.ino`, `include/menu.h`, `include/display.h`, `include/finger_detection.h`, `include/tap_detection.h` | `docs/AI_FIRMWARE_NOTES.md` |
 | Calibration, ADC, tare stability | `include/calibration_validation.h`, `include/menu.h`, `src/hds.ino` | `docs/AI_FIRMWARE_NOTES.md` |
+| SDC beta slope drift and presentation | `include/thermal_drift.h`, `include/display_continuity.h`, `include/scale_drift.h`, `include/menu.h`, `src/hds.ino` | `docs/sdc-beta.md` |
 | Persistent settings, defaults, migration | `include/storage.h` | `docs/AI_STORAGE_NOTES.md` |
 | Decent binary, BLE, USB, ADS debug | `include/decent_protocol.h`, then `include/ble.h` or `include/usbcomm.h` | `docs/AI_PROTOCOL_NOTES.md` |
 | BLE App Text, local opt-in, browser helper | `include/app_prompt_state.h`, `include/app_prompt.h`, `include/app_prompt_ble.h`, `examples/ble-app-text/` | `docs/AI_PROTOCOL_NOTES.md` |

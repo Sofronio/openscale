@@ -76,7 +76,7 @@ unsigned long now = 0;
 bool b_bootTare = false, b_bootFreshTarePending = false, b_weight_quick_zero = false;
 bool b_tareByButton = false, remoteTare = false;
 bool tareSucceeds = true, sendSucceeds = true, pingReply = false, autoTareExpected = true;
-float f_current_raw_value = 0, f_driftCompensation = 0;
+float f_current_raw_value = 0, f_driftCompensation = 0, f_thermalDriftCompensation = 0;
 int tareAttempts = 0, completedTares = 0, onAttempts = 0;
 unsigned long millis() { return now; }
 bool hasRemoteTareRequest() { return remoteTare; }
@@ -163,7 +163,7 @@ void grinderTrackAdaptiveShot(float) {}
 void grinderTickStopping(float) {}
 int removalChecks = 0;
 void grinderTickAwaitRemoval(float weight) {
-  assert(isfinite(weight) && weight == f_current_raw_value - f_driftCompensation);
+  assert(isfinite(weight) && weight == f_current_raw_value - f_driftCompensation - f_thermalDriftCompensation);
   ++removalChecks;
 }
 void grinderRuntimeTick(float weight, bool freshSample = false) { @RUNTIME_TICK@ }
@@ -179,6 +179,7 @@ void reset(GrinderDosingState state = GRINDER_STATE_AWAIT_ZERO) {
   remoteTare = pingReply = false;
   autoTareExpected = state == GRINDER_STATE_AWAIT_ZERO;
   f_driftCompensation = 0;
+  f_thermalDriftCompensation = 0;
   tareSucceeds = sendSucceeds = true;
   tareAttempts = completedTares = onAttempts = 0;
 }

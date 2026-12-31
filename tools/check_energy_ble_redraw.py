@@ -30,7 +30,8 @@ constexpr int LCDWidth = 128, LCDHeight = 64;
 constexpr uint8_t u8g2_font_6x10_tr[] = {0};
 constexpr float OVER_WEIGHT = 5000;
 float f_batteryVoltage = 3.8, showEmptyBatteryBelowVoltage = 3.3;
-float showFullBatteryAboveVoltage = 4.2, f_displayedValue = 0;
+float showFullBatteryAboveVoltage = 4.2, f_displayedValue = 0, f_presentedValue = 0;
+bool b_sdcBetaEnabled = false;
 bool connected = false, b_ble_enabled = true, b_wifiEnabled = true;
 bool b_shutdownFailBle = false, b_screenFlipped = false, b_debug = false;
 bool b_about = false, b_timeOnTop = false, b_adc_recovery_active = false;
@@ -220,6 +221,7 @@ void testWeighingDeadline(bool redraw, bool moving, unsigned long period) {
   energyRuntime.oledFrames.invalidate();
   b_ble_enabled = b_wifiEnabled = connected = false;
   f_displayedValue = 0;
+  f_presentedValue = 0;
   now = 10000;
   t_oled_refresh = now - i_oled_print_interval;
   updateOled();
@@ -234,6 +236,7 @@ void testWeighingDeadline(bool redraw, bool moving, unsigned long period) {
     assert(passes <= 210);
     if (now == nextData) {
       f_displayedValue = moving ? f_displayedValue + 0.5f : 12.3f;
+      f_presentedValue = f_displayedValue;
       nextData += period;
     }
     updateOled();
@@ -253,6 +256,7 @@ void testTransientAdc(bool redraw) {
   now = ~0UL - 150;
   scaleSignal = {now, true};
   f_displayedValue = 99.9f;
+  f_presentedValue = 99.9f;
   t_oled_refresh = now - 100;
   updateOled();
   assert(shownWeight == 99.9f);
@@ -272,6 +276,7 @@ void testTransientAdc(bool redraw) {
     scaleSignal.lastWeightAt = now;
     scaleSignal.hasDisplayWeight = true;
     f_displayedValue += 1.0f;
+    f_presentedValue = f_displayedValue;
     const int before = weightFrames;
     updateOled();
     assert(weightFrames == before + 1 && !checkScale && !*recoveryText);
@@ -284,6 +289,7 @@ void testTransientAdc(bool redraw) {
   assert(checkScale && !std::strcmp(recoveryText, "ADC RANGE"));
   saturated = b_adc_recovery_active = false;
   f_displayedValue = 0;
+  f_presentedValue = 0;
 }
 
 int main() {

@@ -111,6 +111,15 @@ def main():
           assert(storageGetBool(KEY_HEARTBEAT, true));
           saved[KEY_AUTO_SLEEP] = uint8_t(0);
           assert(!storageGetBool(KEY_AUTO_SLEEP, true));
+          saved.erase(KEY_SDC_BETA);
+          assert(!storageGetBool(KEY_SDC_BETA, false));
+          saved[KEY_SDC_BETA] = uint8_t(1);
+          assert(storageGetBool(KEY_SDC_BETA, false));
+          saved[KEY_SDC_BETA] = uint8_t(2);
+          assert(!storageGetBool(KEY_SDC_BETA, false));
+          saved[KEY_SDC_BETA] = uint8_t(255);
+          assert(storageGetBool(KEY_SDC_BETA, true));
+          saved.erase(KEY_SDC_BETA);
 
           legacy.resize(512, 0xff);
           const float factor = -914.68f;

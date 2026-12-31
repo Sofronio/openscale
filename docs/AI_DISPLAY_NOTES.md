@@ -78,7 +78,7 @@ holds. Long App Text scrolls at 52 pixels per second, requesting each pixel's
 redraw at 19-20 ms intervals. Keep those deadlines in the Energy Menu main-loop
 wait calculation; do not increase the normal display cadence globally.
 
-The visible weight source is `f_displayedValue`, after the scale-processing pipeline. A visual-only request must not replace it with raw ADC data or alter drift, tracking, stable-output, or tare logic.
+The stock OLED weighing weight source is `f_presentedValue` only when SDC Beta is enabled, derived from `f_displayedValue` after the scale-processing pipeline; when SDC Beta is off the OLED uses `f_displayedValue` directly. `f_displayedValue` stays the internal target for grinder, DRS dose/extraction, auto-off, recovery logic and all external transports (BLE/USB packets, USB text, WebSocket, ESP-NOW), which remain legacy. SDC Beta presentation continuity only filters the separate OLED presented value and is forced to bypass in menus, calibration, DRS/extraction, debug, boot tare, quick zero, ADC recovery and Drift Comp Off. A future optional APP setting may choose raw/compensated/smoothed transport weight; it is not implemented now. A visual-only request must not replace the OLED value with raw ADC data or alter drift, tracking, stable-output, or tare logic.
 
 `updateOled()` draws weight and time first, then icons and overlays. Later functions can overwrite or invert earlier pixels. Place passive icons early and full-screen messages late.
 
@@ -248,7 +248,7 @@ inverts. The helper restores draw color 1 and must not start a page loop.
 Nonblocking information pages return before this overlay, and weighing-mode
 button icons remain unchanged. Check text overlap and both display rotations.
 
-Ordinary booleans are direct rows with a visible `o` or `x`. Square calculates the desired value, persists and applies it, refreshes the row, shows brief feedback, and remains on the row. A failed persistence call must leave runtime state and the row truthful. Drift compensation cycles directly through `Off`, `0.05g`, `0.075g`, `0.10g`, and `0.20g`. Timer position alternates directly between `Top: Time` and `Top: Weight`.
+Ordinary booleans are direct rows with a visible `o` or `x`. Square calculates the desired value, persists and applies it, refreshes the row, shows brief feedback, and remains on the row. A failed persistence call must leave runtime state and the row truthful. Drift compensation cycles directly through `Off`, `0.05g`, `0.075g`, `0.10g`, and `0.20g`. `SDC Beta o` sits directly below the Drift row, persists optional key `sdc_beta` (default off), and is master-disabled and reset when Drift is Off. Timer position alternates directly between `Top: Time` and `Top: Weight`.
 
 Menu actions may show temporary feedback through:
 

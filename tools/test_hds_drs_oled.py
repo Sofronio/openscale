@@ -73,7 +73,8 @@ const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
 uint8_t drsGuideBrewChoice = 0;
 DrsGuideGhost drsGuideGhost{};
 DrsGuideRun drsGuideRun{};
-float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f, f_flow_rate = 0.0f;
+float f_displayedValue = 12.0f, f_presentedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f, f_flow_rate = 0.0f;
+bool b_sdcBetaEnabled = false;
 void hdsDrsClearProfile() {}
 struct { bool hasDrink = false; float targetWeight = 0; } drsBrewCapture;
 float hdsDrsDefaultDose() { return f_weight_dose; }
@@ -762,6 +763,7 @@ int main() {
   promptState.active = false;
   b_extraction = false;
   f_displayedValue = 118.0f;
+  f_presentedValue = 118.0f;
   batteryCharging = true;
   WiFi.mode = WIFI_AP;
   nextOledFrame();

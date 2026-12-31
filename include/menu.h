@@ -135,6 +135,7 @@ void toggleBtnFuncWhileConnected();
 void toggleAutoSleep();
 void toggleQuickBoot();
 void cycleDriftComp();
+void toggleSdcBeta();
 #ifdef ADS1232ADC
 void cycleWakeOnWeight();
 #endif
@@ -180,6 +181,7 @@ const Menu menuGrinder = { "Grind by weight", NULL, &menuGrinderBack, NULL };
 char menuDriftLabel[18] = "Drift: 0.05g";
 char menuTapTareLabel[] = "2x Tap Tare o";
 char menuTapTimerLabel[] = "3x Tap Timer o";
+char menuSdcLabel[] = "SDC Beta o";
 char menuHeartbeatLabel[] = "Heartbeat o";
 char menuBleButtonsLabel[] = "BLE Buttons o";
 char menuFlipScreenLabel[] = "Flip Screen o";
@@ -201,10 +203,11 @@ char menuBuzzerLabel[] = "Buzzer o";
 const Menu menuScaleBack = { "Back", NULL, NULL, &menuScale };
 const Menu menuCalibrate = { "Calibrate", calibrate, NULL, &menuScale };
 const Menu menuDriftComp = { menuDriftLabel, cycleDriftComp, NULL, &menuScale };
+const Menu menuSdc = { menuSdcLabel, toggleSdcBeta, NULL, &menuScale };
 const Menu menuTapTare = { menuTapTareLabel, toggleTapTare, NULL, &menuScale };
 const Menu menuTapTimer = { menuTapTimerLabel, toggleTapTimer, NULL, &menuScale };
 const Menu *const scaleMenu[] = { &menuScaleBack, &menuCalibrate, &menuDriftComp,
-                                 &menuTapTare, &menuTapTimer };
+                                 &menuSdc, &menuTapTare, &menuTapTimer };
 
 const Menu menuConnectionsBack = { "Back", NULL, NULL, &menuConnections };
 #if HDS_FEATURE_WIFI
@@ -700,6 +703,14 @@ void cycleDriftComp() {
   actionMessage2 = stored ? String(menuDriftLabel + 7) : "Drift";
   menuActionMessageChanged();
   t_actionMessageDelay = 1000;
+}
+
+void toggleSdcBeta() {
+  const bool enabled = !b_sdcBetaEnabled;
+  const bool stored = storagePutBool(KEY_SDC_BETA, enabled);
+  if (stored) setSdcBetaEnabled(enabled);
+  updateToggleLabel(menuSdcLabel, b_sdcBetaEnabled);
+  showStoredAction("SDC Beta", enabled, stored);
 }
 
 #if HDS_ENABLE_GRINDER
@@ -1831,6 +1842,7 @@ void refreshMenuRows() {
     snprintf(menuDriftLabel, sizeof(menuDriftLabel), "Drift: %.2fg",
              f_maxDriftCompensation);
   }
+  updateToggleLabel(menuSdcLabel, b_sdcBetaEnabled);
 #ifdef BUZZER
   updateToggleLabel(menuBuzzerLabel, b_beep);
 #endif

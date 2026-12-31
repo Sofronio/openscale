@@ -13,6 +13,13 @@ SCENARIOS = ("additions", "impacts", "tails", "removals", "small", "noise", "tar
              "slow-load", "settling-age")
 FAST_SCENARIOS = ("additions", "impacts", "tails", "small", "drift-positive", "drift-negative",
                   "plateaus-800", "zero-positive", "zero-negative", "rescue", "slow-load")
+SDC_SCENARIOS = ("sdc-drift-positive", "sdc-drift-negative", "sdc-removal-reversal",
+                 "sdc-step-large", "sdc-step-small", "sdc-soft-jump", "sdc-pour-fast",
+                 "sdc-fast-ramp-positive", "sdc-fast-ramp-negative",
+                 "sdc-fast-ramp-qualified-positive", "sdc-fast-ramp-qualified-negative",
+                 "sdc-slow-boundary", "sdc-maxcomp-clamp", "sdc-gap", "sdc-invalid",
+                 "sdc-master-off", "sdc-toggle-off", "sdc-tare-reset",
+                 "sdc-mode-change", "sdc-presentation", "sdc-off-legacy")
 
 
 CPP_PREFIX = r"""
@@ -24,11 +31,20 @@ CPP_PREFIX = r"""
 #include <iostream>
 #include <iomanip>
 #include <string>
+#include "display_continuity.h"
 #define HDS_ENABLE_GRINDER 0
 #define HDS_ENABLE_ENERGY_MENU 0
 constexpr unsigned long WEIGHT_BASE_INTERVAL_MS = 100;
 unsigned long clockValue = 100;
 unsigned long sampleInterval = 100;
+unsigned long lastSampleMs = 0;
+bool invalidReading = false;
+bool b_menu = false;
+bool b_calibration = false;
+bool b_debug = false;
+bool b_showAbout = false;
+bool b_extraction = false;
+int b_mode = 0;
 unsigned long millis() { return clockValue; }
 void delay(unsigned long) {}
 struct QuietSerial {
@@ -43,9 +59,11 @@ struct FakeScale {
     float raw = 0;
     bool tareDone = false;
     bool ready = true;
+    int samples = 1;
     bool update() { return ready; }
     bool getSignalTimeoutFlag() { return false; }
     float getData() { return raw; }
+    int getSamplesInUse() { return samples; }
     bool getTareStatus() {
         const bool completed = tareDone;
         tareDone = false;
@@ -64,7 +82,7 @@ unsigned long t_quickZeroStart = 0;
 char c_weight[10];
 int i_decimal_precision = 1;
 void resetAdcRecoveryState() {}
-bool acceptScaleReading(float value) { return std::isfinite(value); }
+bool acceptScaleReading(float value) { return !invalidReading && std::isfinite(value); }
 void updatePressSampling() {}
 bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
 bool tareScaleWhenAdcReady(const char*) { return true; }
@@ -82,9 +100,15 @@ CPP_TESTS = r"""
 void sample(float value, int count) {
     for (int index = 0; index < count; ++index) {
         scale.raw = value;
+        lastSampleMs = clockValue;
         pureScale();
         clockValue += sampleInterval;
     }
+}
+
+void sampleWithGap(float value, unsigned long gapMs) {
+    clockValue = lastSampleMs + gapMs;
+    sample(value, 1);
 }
 
 void sampleFor(float value, unsigned long duration) {
@@ -167,6 +191,8 @@ void warmWithDrift() {
 
 bool resetState() {
     return f_driftCompensation == 0 && !scaleDriftState.ready &&
+           f_thermalDriftCompensation == 0 && !thermalDriftState.qualified &&
+           thermalDriftState.count == 0 && !thermalDriftState.hasLast &&
            f_tracking_offset == 0 && !b_tracking_active &&
            f_previous_stable_value == 0 && stableOutputCandidate == 0 &&
            stableOutputInput == 0 && stableOutputCandidateInput == 0 && !stableOutputSettling;
@@ -309,10 +335,301 @@ bool adcDiscontinuity() {
     return settled(1.3f);
 }
 
+void freshScaleForSdc() {
+    setMaxDriftCompensation(0.05f);
+    setSdcBetaEnabled(true);
+}
+
+void driftFor(float base, float rate, int count) {
+    for (int index = 1; index <= count; ++index) {
+        sample(base + rate * (float)index * 0.1f, 1);
+    }
+}
+
+bool sdcDrift(float direction) {
+    sample(0, 10);
+    sample(100, 30);
+    const float rate = direction * 0.03f;
+    bool activeSeen = false;
+    float microAtActive = 0.0f;
+    for (int index = 1; index <= 400; ++index) {
+        sample(100.0f + rate * (float)index * 0.1f, 1);
+        if (thermalDriftActive()) {
+            if (!activeSeen) {
+                activeSeen = true;
+                microAtActive = f_driftCompensation;
+            } else if (f_driftCompensation != microAtActive) {
+                return false;
+            }
+        }
+        if (std::fabs(f_presentedValue - f_displayedValue) > 0.41f) return false;
+    }
+    for (int index = 0; index < 100; ++index) {
+        sample(100.0f + rate * 40.0f, 1);
+        if (thermalDriftActive() && f_driftCompensation != microAtActive) return false;
+    }
+    const float comp = f_thermalDriftCompensation;
+    const bool signOk = direction > 0 ? comp > 0.3f : comp < -0.3f;
+    return activeSeen && signOk && std::fabs(comp) < 2.5f &&
+           std::fabs(f_displayedValue - 100.0f) < 0.35f &&
+           std::fabs(f_presentedValue - f_displayedValue) <= 0.41f;
+}
+
+bool sdcRemovalReversal() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    if (f_thermalDriftCompensation < 0.2f) return false;
+    sample(0, 1);
+    if (f_thermalDriftCompensation != 0 || thermalDriftState.qualified) return false;
+    sample(0, 20);
+    driftFor(0.0f, -0.03f, 300);
+    sample(-0.9f, 100);
+    return f_thermalDriftCompensation < -0.2f &&
+           std::fabs(f_driftCompensation) < 0.5f &&
+           std::fabs(f_displayedValue) < 0.5f;
+}
+
+bool sdcStepLarge() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    if (f_thermalDriftCompensation < 0.2f) return false;
+    const float before = scale.raw;
+    sample(before + 5.0f, 1);
+    if (f_thermalDriftCompensation != 0 || thermalDriftState.qualified) return false;
+    sample(before + 5.0f, 300);
+    return f_thermalDriftCompensation == 0 && !thermalDriftState.qualified;
+}
+
+bool sdcStepSmall() {
+    sample(0, 10);
+    sample(100, 30);
+    sample(100.6f, 1);
+    sample(100.6f, 300);
+    return f_thermalDriftCompensation == 0 && !thermalDriftState.qualified &&
+           std::fabs(f_displayedValue - 100.6f) < 0.3f;
+}
+
+bool sdcSoftJump() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    if (f_thermalDriftCompensation < 0.2f) return false;
+    const float raw = scale.raw;
+    sample(raw + 0.6f, 1);
+    sample(raw + 1.2f, 1);
+    return f_thermalDriftCompensation == 0 && !thermalDriftState.qualified;
+}
+
+bool sdcPourFast() {
+    sample(0, 10);
+    sample(100, 30);
+    bool neverQualified = true;
+    for (int index = 1; index <= 100; ++index) {
+        sample(100.0f + 0.2f * (float)index, 1);
+        if (thermalDriftState.qualified || f_thermalDriftCompensation != 0) neverQualified = false;
+    }
+    sample(120.0f, 50);
+    return neverQualified && f_thermalDriftCompensation == 0 &&
+           std::fabs(f_displayedValue - 120.0f) < 0.3f;
+}
+
+bool sdcSlowBoundary() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.003f, 400);
+    if (f_thermalDriftCompensation != 0 || thermalDriftState.qualified) return false;
+
+    freshScaleForSdc();
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.005f, 400);
+    if (!(f_thermalDriftCompensation > 0.02f)) return false;
+
+    freshScaleForSdc();
+    sample(0, 10);
+    sample(100, 30);
+    bool neverQualified = true;
+    for (int index = 1; index <= 200; ++index) {
+        sample(100.0f + 0.16f * (float)index * 0.1f, 1);
+        if (thermalDriftState.qualified || f_thermalDriftCompensation != 0) neverQualified = false;
+    }
+    return neverQualified;
+}
+
+bool sdcFastRamp(float direction) {
+    sample(0, 10);
+    sample(100, 30);
+    bool neverQualified = true;
+    const float rate = direction * 0.16f;
+    for (int index = 1; index <= 200; ++index) {
+        sample(100.0f + rate * (float)index * 0.1f, 1);
+        if (thermalDriftState.qualified || f_thermalDriftCompensation != 0) neverQualified = false;
+    }
+    if (!neverQualified || thermalDriftState.qualified || f_thermalDriftCompensation != 0) return false;
+    sample(100.0f + rate * 20.0f, 100);
+    return !thermalDriftState.qualified && f_thermalDriftCompensation == 0;
+}
+
+bool sdcFastRampAfterQualified(float direction) {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, direction * 0.03f, 300);
+    if (direction * f_thermalDriftCompensation < 0.2f) return false;
+    const float before = f_thermalDriftCompensation;
+    const float startRaw = scale.raw;
+    bool vetoSeen = false;
+    float vetoComp = 0.0f;
+    for (int index = 1; index <= 100; ++index) {
+        sample(startRaw + direction * 0.16f * (float)index * 0.1f, 1);
+        if (thermalDriftState.count <= 21 && !thermalDriftState.qualified) {
+            if (thermalDriftState.candCount != 0 || thermalDriftState.rate != 0.0f) return false;
+            if (!vetoSeen) {
+                vetoSeen = true;
+                vetoComp = f_thermalDriftCompensation;
+                // Only the pre-veto ramp tail may integrate the old qualified rate.
+                if (std::fabs(vetoComp - before) > 0.12f) return false;
+            } else if (f_thermalDriftCompensation != vetoComp) {
+                return false;
+            }
+        }
+    }
+    if (!vetoSeen || f_thermalDriftCompensation != vetoComp) return false;
+    sample(startRaw + direction * 1.6f, 100);
+    return !thermalDriftState.qualified && f_thermalDriftCompensation == vetoComp;
+}
+
+bool sdcMaxCompClamp() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.1f, 2000);
+    return thermalDriftState.qualified &&
+           std::fabs(f_thermalDriftCompensation - 15.0f) < 0.01f;
+}
+
+bool sdcGapBoundary() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    if (f_thermalDriftCompensation < 0.2f) return false;
+    const float before = f_thermalDriftCompensation;
+    sampleWithGap(scale.raw, 600);
+    if (f_thermalDriftCompensation <= before || !thermalDriftState.qualified) return false;
+    sampleWithGap(scale.raw, 601);
+    return f_thermalDriftCompensation == 0 && !thermalDriftState.qualified &&
+           thermalDriftState.count == 1 && thermalDriftState.hasLast;
+}
+
+bool sdcInvalidReset() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    if (f_thermalDriftCompensation < 0.2f) return false;
+    invalidReading = true;
+    sample(scale.raw, 1);
+    invalidReading = false;
+    return f_thermalDriftCompensation == 0 && !thermalDriftState.qualified &&
+           thermalDriftState.count == 0 && !thermalDriftState.hasLast;
+}
+
+bool sdcMasterOff() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    return f_thermalDriftCompensation == 0 && !thermalDriftState.qualified &&
+           thermalDriftState.count == 0 &&
+           f_displayedValue > 100.5f;
+}
+
+bool sdcToggleOff() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    if (f_thermalDriftCompensation < 0.2f) return false;
+    setSdcBetaEnabled(false);
+    if (f_thermalDriftCompensation != 0 || thermalDriftState.qualified) return false;
+    sample(scale.raw + 0.003f, 50);
+    return f_thermalDriftCompensation == 0 && thermalDriftState.count == 0 &&
+           f_presentedValue == f_displayedValue;
+}
+
+bool sdcTareReset() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    if (f_thermalDriftCompensation < 0.2f) return false;
+    scale.tareDone = true;
+    sample(scale.raw, 1);
+    if (!resetState() || f_displayedValue != 0 || f_presentedValue != 0) return false;
+    sample(0, 30);
+    if (!settled(0)) return false;
+    sample(2.1f, 30);
+    return settled(2.1f);
+}
+
+bool sdcModeChange() {
+    sample(0, 10);
+    sample(100, 30);
+    driftFor(100.0f, 0.03f, 300);
+    const float before = f_thermalDriftCompensation;
+    if (before < 0.2f) return false;
+    b_extraction = true;
+    b_mode = 1;
+    sample(scale.raw, 20);
+    if (f_thermalDriftCompensation < before * 0.5f) return false;
+    if (f_presentedValue != f_displayedValue) return false;
+    b_extraction = false;
+    b_mode = 0;
+    sample(scale.raw, 20);
+    if (f_thermalDriftCompensation < before * 0.5f) return false;
+    if (f_presentedValue != f_displayedValue) return false;
+    return true;
+}
+
+bool sdcPresentation() {
+    DisplayContinuityState st = {};
+    unsigned long at = 0;
+    float out = displayContinuityUpdate(st, 100.0f, 100.0f, at += 100, true, false);
+    if (std::fabs(out - 100.0f) > 1e-4f) return false;
+    int last = std::lround(out * 10.0f);
+    int flips = 0;
+    const float seq[] = {100.1f, 100.0f, 100.2f, 100.1f, 100.0f,
+                         100.1f, 100.0f, 100.2f, 100.1f, 100.0f};
+    for (float target : seq) {
+        out = displayContinuityUpdate(st, target, target, at += 100, true, false);
+        const int q = std::lround(out * 10.0f);
+        if (q != last) { ++flips; last = q; }
+    }
+    if (flips != 0) return false;
+    out = displayContinuityUpdate(st, 100.5f, 100.5f, at += 100, true, false);
+    if (std::fabs(out - 100.5f) > 1e-4f) return false;
+    out = displayContinuityUpdate(st, 100.6f, 100.6f, at += 700, true, false);
+    if (std::fabs(out - 100.6f) > 1e-4f) return false;
+    out = displayContinuityUpdate(st, 101.0f, 101.0f, at += 100, true, true);
+    if (std::fabs(out - 101.0f) > 1e-4f) return false;
+    out = displayContinuityUpdate(st, 103.0f, 103.0f, at += 100, true, false);
+    return std::fabs(out - 103.0f) < 1e-4f || std::fabs(out - 103.0f) <= DisplayContinuityMaxErrorG + 1e-4f;
+}
+
+bool sdcOffLegacy() {
+    sample(0, 10);
+    sample(100, 30);
+    for (int index = 1; index <= 300; ++index) {
+        sample(100.0f + 0.003f * (float)index, 1);
+        if (f_thermalDriftCompensation != 0 || thermalDriftState.qualified ||
+            thermalDriftState.count != 0) return false;
+        if (f_presentedValue != f_displayedValue) return false;
+    }
+    return true;
+}
+
 int main(int, char** argv) {
-    setMaxDriftCompensation(std::strtof(argv[1], nullptr));
     const std::string scenario = argv[2];
     sampleInterval = std::strtoul(argv[3], nullptr, 10);
+    setMaxDriftCompensation(std::strtof(argv[1], nullptr));
+    const bool sdcEnabled = scenario != "sdc-off-legacy" && scenario.rfind("sdc-", 0) == 0;
+    setSdcBetaEnabled(sdcEnabled);
     const bool passed = scenario == "additions" ? additions(0) :
                         scenario == "impacts" ? additions(1) :
                         scenario == "tails" ? additions(2) :
@@ -331,12 +648,35 @@ int main(int, char** argv) {
                         scenario == "zero-negative" ? zeroDrift(-1) :
                         scenario == "rescue" ? hiddenLoadRescue() :
                         scenario == "slow-load" ? slowLoading() :
-                        scenario == "settling-age" ? freshSettlingCandidate() : false;
+                        scenario == "settling-age" ? freshSettlingCandidate() :
+                        scenario == "sdc-drift-positive" ? sdcDrift(1) :
+                        scenario == "sdc-drift-negative" ? sdcDrift(-1) :
+                        scenario == "sdc-removal-reversal" ? sdcRemovalReversal() :
+                        scenario == "sdc-step-large" ? sdcStepLarge() :
+                        scenario == "sdc-step-small" ? sdcStepSmall() :
+                        scenario == "sdc-soft-jump" ? sdcSoftJump() :
+                        scenario == "sdc-pour-fast" ? sdcPourFast() :
+                        scenario == "sdc-fast-ramp-positive" ? sdcFastRamp(1) :
+                        scenario == "sdc-fast-ramp-negative" ? sdcFastRamp(-1) :
+                        scenario == "sdc-fast-ramp-qualified-positive" ? sdcFastRampAfterQualified(1) :
+                        scenario == "sdc-fast-ramp-qualified-negative" ? sdcFastRampAfterQualified(-1) :
+                        scenario == "sdc-slow-boundary" ? sdcSlowBoundary() :
+                        scenario == "sdc-maxcomp-clamp" ? sdcMaxCompClamp() :
+                        scenario == "sdc-gap" ? sdcGapBoundary() :
+                        scenario == "sdc-invalid" ? sdcInvalidReset() :
+                        scenario == "sdc-master-off" ? sdcMasterOff() :
+                        scenario == "sdc-toggle-off" ? sdcToggleOff() :
+                        scenario == "sdc-tare-reset" ? sdcTareReset() :
+                        scenario == "sdc-mode-change" ? sdcModeChange() :
+                        scenario == "sdc-presentation" ? sdcPresentation() :
+                        scenario == "sdc-off-legacy" ? sdcOffLegacy() : false;
     std::cout << (passed ? "PASS" : "FAIL") << std::fixed << std::setprecision(6)
               << " threshold=" << f_maxDriftCompensation << " scenario=" << scenario
               << " interval=" << sampleInterval
               << " input=" << scale.raw << " displayed=" << f_displayedValue
+              << " presented=" << f_presentedValue
               << " compensation=" << f_driftCompensation
+              << " slope=" << f_thermalDriftCompensation
               << " tracking=" << f_tracking_offset << std::endl;
     return passed ? 0 : 1;
 }
@@ -389,6 +729,17 @@ def main():
                         print(result.stderr, end="", flush=True)
                     if result.returncode:
                         failures.append(f"{scenario}@{threshold}/{interval}ms")
+        for scenario in SDC_SCENARIOS:
+            threshold = "0" if scenario == "sdc-master-off" else "0.05"
+            result = subprocess.run(
+                [str(executable), threshold, scenario, "100"],
+                capture_output=True, text=True,
+            )
+            print(result.stdout, end="", flush=True)
+            if result.stderr:
+                print(result.stderr, end="", flush=True)
+            if result.returncode:
+                failures.append(f"{scenario}@{threshold}/100ms")
         if failures:
             raise AssertionError("scale drift checks failed: " + ", ".join(failures))
     print("scale drift compensation checks passed")

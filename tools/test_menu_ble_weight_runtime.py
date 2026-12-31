@@ -11,7 +11,6 @@ GRINDER = r"""
 #include <cassert>
 #undef HDS_ENABLE_GRINDER
 #define HDS_ENABLE_GRINDER 1
-bool b_menu = false;
 enum { GRINDER_STATE_DISABLED, GRINDER_STATE_ERROR, GRINDER_STATE_ARMED,
        GRINDER_STATE_GRINDING, GRINDER_STATE_STOPPING };
 struct { bool enabled = true; } grinderSettings;
@@ -31,7 +30,6 @@ void grinderRuntimeFreshWeightTick(float, uint32_t sequence, uint32_t sampleAt) 
 HARNESS = r"""
 using std::isfinite;
 bool subscribed = true;
-bool b_calibration = false;
 bool b_usbLinked = false;
 bool b_ota = false;
 unsigned long weightBleNotifyInterval = 100;
@@ -57,7 +55,7 @@ bool grinderBleConnected() { return true; }
 bool grinderSendOff() { ++offRequests; return true; }
 void grinderPauseForMenu() { @PAUSE@ }
 void grinderResumeAfterMenu() { @RESUME@ }
-bool b_showAbout = false, b_about = false, b_debug = false;
+bool b_about = false;
 void leaveMenu() { b_menu = false; }
 void handleDecentMenuCommand(const uint8_t *data) { @REMOTE@ }
 

@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include <math.h>
 #include <mutex>
+#include "display_continuity.h"
 #include "calibration_validation.h"
 #include "integration_state.h"
 
@@ -709,6 +710,36 @@ static unsigned long stableOutputCandidateSince = 0;
 static bool stableOutputSettling = false;
 static const float SCALE_QUIET_THRESHOLD = 0.01f;
 static const unsigned long SCALE_SETTLING_INTERVAL_MS = 3 * WEIGHT_BASE_INTERVAL_MS;
+static constexpr unsigned long ThermalDriftWindowMs = 6000;
+static constexpr unsigned long ThermalDriftSlowWindowMs = 20000;
+static constexpr int ThermalDriftMinSamples = 40;
+static constexpr int ThermalDriftSlowMinSamples = 80;
+static constexpr unsigned long ThermalDriftRecentWindowMs = 2000;
+static constexpr int ThermalDriftRecentMinSamples = 12;
+static constexpr unsigned long ThermalDriftEvalMs = 1000;
+static constexpr float ThermalDriftMaxRms = 0.06f;
+static constexpr float ThermalDriftRmsNoiseMult = 2.0f;
+static constexpr float ThermalDriftKeepRmsMult = 2.0f;
+static constexpr float ThermalDriftMinRate = 0.004f;
+static constexpr float ThermalDriftMaxRate = 0.15f;
+static constexpr float ThermalDriftSignK = 4.5f;
+static constexpr float ThermalDriftKeepSignK = 2.5f;
+static constexpr float ThermalDriftOutlierG = 0.1f;
+static constexpr float ThermalDriftOutlierRmsMult = 4.0f;
+static constexpr float ThermalDriftKeepOutlierMult = 2.0f;
+static constexpr float ThermalDriftSlowConsistFrac = 0.5f;
+static constexpr int ThermalDriftConfirmWindows = 2;
+static constexpr float ThermalDriftEmaAlpha = 0.5f;
+static constexpr float ThermalDriftMaxComp = 15.0f;
+static constexpr float ThermalDriftJumpG = 1.0f;
+static constexpr float ThermalDriftSoftJumpG = 0.5f;
+static constexpr unsigned long ThermalDriftMaxGapMs = 600;
+static constexpr int ThermalDriftBufCap = 240;
+
+static float f_thermalDriftCompensation = 0.0f;
+static bool b_sdcBetaEnabled = false;
+static float f_presentedValue = 0.0f;
+static DisplayContinuityState displayContinuityState = {};
 
 struct ScaleDriftState {
   float referenceWeight;
@@ -721,6 +752,28 @@ struct ScaleDriftState {
 };
 
 static ScaleDriftState scaleDriftState = {};
+
+struct ThermalDriftState {
+  unsigned long bufT[ThermalDriftBufCap];
+  float bufY[ThermalDriftBufCap];
+  uint8_t head;
+  uint8_t count;
+  bool hasLast;
+  float lastRaw;
+  float lastDelta;
+  unsigned long lastSampleMs;
+  bool evalInit;
+  unsigned long lastEvalMs;
+  bool qualified;
+  bool qualSlow;
+  float rate;
+  int8_t candSign;
+  uint8_t candCount;
+  bool fastRampBlocked;
+  unsigned long lastFastRampMs;
+};
+
+static ThermalDriftState thermalDriftState = {};
 void resetTracking();
 void resetStableOutput();
 static const unsigned long QUICK_ZERO_HOLD_TIMEOUT = 3000;

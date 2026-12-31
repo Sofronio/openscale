@@ -1489,6 +1489,7 @@ void setup() {
   f_batteryCalibrationFactor = storageGetFloat(KEY_BAT_CAL, storageBatteryCalibrationDefault());
   b_mode = storageGetInt(KEY_MODE, 0);
   f_maxDriftCompensation = storageGetFloat(KEY_DRIFT_MAX, 0.05f);
+  b_sdcBetaEnabled = storageGetBool(KEY_SDC_BETA, false);
 
   if (!isValidBatteryCalibration(f_batteryCalibrationFactor)) {
     f_batteryCalibrationFactor = storageBatteryCalibrationDefault();
@@ -1881,6 +1882,7 @@ static bool completeScaleTare() {
   resetStableOutput();
   resetDriftCompensation();
   f_displayedValue = 0.0;
+  resetScalePresentation(0.0f);
 #if HDS_ENABLE_GRINDER
   f_grinder_fast_weight = 0.0f;
   grinderRuntimeNotifyTareComplete();
@@ -1944,16 +1946,20 @@ bool pureScale(bool menuSample = false) {
 
   if (b_newDataReady) {
     float raw_weight = scale.getData();
-    if (!acceptScaleReading(raw_weight)) return false;
+    if (!acceptScaleReading(raw_weight)) {
+      resetThermalDriftCompensation();
+      return false;
+    }
     f_current_raw_value = raw_weight;
     updatePressSampling();
     if (b_tapTraceEnabled) {
       Serial.printf("[TAPRAW] %lu %.3f\n", t_lastScaleData, raw_weight);
     }
 
+    updateThermalDriftCompensation(raw_weight, scale.getSamplesInUse());
     updateDriftCompensation(raw_weight);
 
-    float temperature_compensated = raw_weight - f_driftCompensation;
+    float temperature_compensated = raw_weight - f_driftCompensation - f_thermalDriftCompensation;
 
     float tracking_compensated = applyTrackingCompensation(temperature_compensated);
 #if HDS_ENABLE_GRINDER
@@ -1996,6 +2002,7 @@ bool pureScale(bool menuSample = false) {
         resetTracking();
         resetStableOutput();
         f_displayedValue = temperature_compensated;
+        resetScalePresentation(f_displayedValue);
         t_zeroDisplayMismatch = 0;
       }
     } else {
@@ -2010,7 +2017,15 @@ bool pureScale(bool menuSample = false) {
         Serial.print(raw_weight, 4);
         Serial.print("g | TempComp: ");
         Serial.print(f_driftCompensation, 4);
-        Serial.print("g | AfterTempComp: ");
+        if (b_sdcBetaEnabled) {
+          Serial.print("g | SlopeComp: ");
+          Serial.print(f_thermalDriftCompensation, 3);
+          Serial.print("g | SlopeRate: ");
+          Serial.print(thermalDriftState.qualified ? thermalDriftState.rate : 0.0f, 4);
+          Serial.print("g/s | AfterTempComp: ");
+        } else {
+          Serial.print("g | AfterTempComp: ");
+        }
         Serial.print(temperature_compensated, 4);
         Serial.println("g");
 
@@ -2031,6 +2046,30 @@ bool pureScale(bool menuSample = false) {
       drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated, brewButtonActive);
     }
 #endif
+    static bool b_presentedExtraction = false;
+    static int i_presentedMode = 0;
+    const bool presentationModeChanged =
+        b_presentedExtraction != bool(b_extraction) || i_presentedMode != b_mode;
+    b_presentedExtraction = bool(b_extraction);
+    i_presentedMode = b_mode;
+    f_presentedValue = f_displayedValue;
+    if (b_sdcBetaEnabled) {
+      if (presentationModeChanged) resetScalePresentation(f_displayedValue);
+      const bool tdsEvidence = thermalDriftActive() || thermalDriftState.candCount > 0;
+      const bool presentForceBypass =
+          f_maxDriftCompensation <= 0.0f || thermalDriftState.fastRampBlocked ||
+#if HDS_ENABLE_HDS_DRS
+          hdsDrsIsActive() ||
+#endif
+          b_extraction || menuSample ||
+          b_menu || b_calibration || b_bootTare || b_weight_quick_zero ||
+          b_debug || b_showAbout || b_adc_recovery_active ||
+          !b_stable_output_enabled;
+      f_presentedValue = displayContinuityUpdate(displayContinuityState,
+                                                 f_displayedValue, raw_weight,
+                                                 millis(), tdsEvidence,
+                                                 presentForceBypass);
+    }
   }
 
 #if HDS_ENABLE_HDS_DRS
@@ -2057,6 +2096,7 @@ bool pureScale(bool menuSample = false) {
     resetTracking();
     resetStableOutput();
     resetDriftCompensation();
+    resetScalePresentation(f_displayedValue);
 #if HDS_ENABLE_GRINDER
     f_grinder_fast_weight = 0.0f;
 #endif
@@ -2067,6 +2107,7 @@ bool pureScale(bool menuSample = false) {
     scaleSignal.hasDisplayWeight = false;
     f_displayedValue = 0.0;
     resetDriftCompensation();
+    resetScalePresentation(0.0f);
   }
 #if HDS_ENABLE_HDS_DRS
   if (!menuSample && hdsDrsIsActive()) {
@@ -2168,6 +2209,7 @@ void resetScaleOutputAfterAdcDiscontinuity() {
   resetStableOutput();
   resetDriftCompensation();
   f_displayedValue = 0.0;
+  resetScalePresentation(0.0f);
 #if HDS_ENABLE_HDS_DRS
   drsEspressoRearm = {};
   if (hdsDrsRecipeArming()) hdsDrsFailRecipeStart();
@@ -2184,6 +2226,7 @@ void holdScaleOutputAtZero() {
   scaleSignal.hasDisplayWeight = false;
   resetDriftCompensation();
   f_displayedValue = 0.0;
+  resetScalePresentation(0.0f);
 }
 
 bool isBootFreshTareInputSettled() {
@@ -2302,7 +2345,7 @@ static float grinderStartWeight() {
     return NAN;
   }
   if (!scaleDatasetReady(scale.getDebugInfo())) return NAN;
-  return f_current_raw_value - f_driftCompensation;
+  return f_current_raw_value - f_driftCompensation - f_thermalDriftCompensation;
 }
 
 static bool grinderAutoTareScale() {
@@ -2523,7 +2566,8 @@ uint32_t energyDisplaySignature(unsigned long now) {
   const uint32_t animationPhase =
     ((wifiBlink || (batteryReady && !chargingNow && batteryBucket == 0)) ? (now / 500) & 1 : 0) |
     ((b_ble_enabled && !bleConnected ? (now / 1000) & 1 : 0) << 1);
-  signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(lroundf(f_displayedValue * 10.0f)));
+  const float oledWeight = b_sdcBetaEnabled ? f_presentedValue : f_displayedValue;
+  signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(lroundf(oledWeight * 10.0f)));
   signature = mixEnergyDisplaySignature(signature, (f_displayedValue > OVER_WEIGHT) |
                                                     ((f_displayedValue <= -1000.0f) << 1));
   signature = mixEnergyDisplaySignature(signature, stopWatch.elapsed());
@@ -3167,7 +3211,8 @@ void updateOled() {
     b_shutdownFailBle = false;
   }
   const float stockWeight = drsActive && b_extraction && drsExtractionWeight > OVER_WEIGHT
-      ? drsExtractionWeight : f_displayedValue;
+      ? drsExtractionWeight
+      : (b_sdcBetaEnabled ? f_presentedValue : f_displayedValue);
   const bool showPrompt = promptFrame.active && appTextScreenAvailable() &&
       (!drsActive || stockWeight <= OVER_WEIGHT);
   const bool showDrs = drsActive && !showPrompt && !b_debug && !b_about &&
@@ -3181,7 +3226,7 @@ void updateOled() {
   const int cueX = cue ? drsCueX(frameNow) : 0;
   const bool cueMoved = cue && cueX != drsCueX(t_oled_refresh);
 #else
-  const float stockWeight = f_displayedValue;
+  const float stockWeight = b_sdcBetaEnabled ? f_presentedValue : f_displayedValue;
   const bool showStock = !b_debug && !showAdc;
   const bool showPrompt = promptFrame.active && appTextScreenAvailable();
   constexpr bool cueChanged = false, cueMoved = false;

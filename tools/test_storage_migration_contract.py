@@ -32,6 +32,7 @@ for key, value in {
     "KEY_AUTO_SLEEP": "auto_sleep",
     "KEY_QUICK_BOOT": "quick_boot",
     "KEY_DRIFT_MAX": "drift_max",
+    "KEY_SDC_BETA": "sdc_beta",
     "KEY_BAT_PROTECT": "bat_protect",
     "KEY_BAT_CAPACITY_SET": "bat_cap_set",
     "KEY_BAT_CAPACITY": "bat_capacity",
@@ -49,6 +50,8 @@ required = STORAGE[STORAGE.index("inline bool storageHasAllSettings()") :]
 require("KEY_BAT_CAPACITY", required[:required.index("return true;")])
 assert "KEY_BAT_RESEAL" not in required[:required.index("return true;")]
 assert "storageEnsureBool(KEY_BAT_RESEAL" not in STORAGE
+assert "KEY_SDC_BETA" not in required[:required.index("return true;")]
+assert "storageEnsureBool(KEY_SDC_BETA" not in STORAGE
 
 for address, value in {
     "LEGACY_CAL1_ADDRESS": "0",

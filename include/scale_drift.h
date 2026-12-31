@@ -3,23 +3,54 @@
 
 #include <math.h>
 #include <float.h>
+#include "thermal_drift.h"
+#include "display_continuity.h"
 
-void resetDriftCompensation() {
-  f_driftCompensation = 0.0f;
-  scaleDriftState = {};
+inline void resetScalePresentation(float value) {
+  displayContinuityReset(displayContinuityState, value);
+  displayContinuityState.lastTarget = value;
+  displayContinuityState.lastMs = millis();
+  f_presentedValue = value;
 }
 
-void setMaxDriftCompensation(float value) {
+inline void resetDriftCompensation() {
+  f_driftCompensation = 0.0f;
+  scaleDriftState = {};
+  resetThermalDriftCompensation();
+  displayContinuityState = {};
+  f_presentedValue = f_displayedValue;
+}
+
+inline void setSdcBetaEnabled(bool enabled) {
+  b_sdcBetaEnabled = enabled;
+  resetThermalDriftCompensation();
+  displayContinuityState = {};
+  if (!enabled) {
+    f_presentedValue = f_displayedValue;
+  }
+}
+
+inline void setMaxDriftCompensation(float value) {
   f_maxDriftCompensation = value;
   resetDriftCompensation();
   resetTracking();
   resetStableOutput();
 }
 
-void updateDriftCompensation(float rawWeight) {
+inline void updateDriftCompensation(float rawWeight) {
   const unsigned long now = millis();
   if (f_maxDriftCompensation <= 0.0f) {
     resetDriftCompensation();
+    return;
+  }
+  if (thermalDriftActive()) {
+    scaleDriftState.referenceWeight = rawWeight - f_driftCompensation;
+    scaleDriftState.previousWeight = rawWeight;
+    scaleDriftState.quietSamples = 0;
+    scaleDriftState.similarSamples = 0;
+    scaleDriftState.lastResidual = 0.0f;
+    scaleDriftState.lastSample = now;
+    scaleDriftState.ready = true;
     return;
   }
   if (!scaleDriftState.ready) {

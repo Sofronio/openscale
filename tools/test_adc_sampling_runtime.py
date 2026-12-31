@@ -126,6 +126,7 @@ float f_displayedValue;
 void resetTracking() { ++resets; }
 void resetStableOutput() {}
 void resetDriftCompensation() {}
+void resetScalePresentation(float) {}
 void resetAdcRecoveryState() { b_adc_recovery_active = false; i_adc_recovery_count = 0; }
 bool hasRemoteTareRequest() { return remote; }
 void consumeRemoteTareRequests() { remote = false; }

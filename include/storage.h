@@ -31,6 +31,7 @@ constexpr const char *KEY_WIFI_BOOT = "wifi_boot";
 constexpr const char *KEY_AUTO_SLEEP = "auto_sleep";
 constexpr const char *KEY_QUICK_BOOT = "quick_boot";
 constexpr const char *KEY_DRIFT_MAX = "drift_max";
+constexpr const char *KEY_SDC_BETA = "sdc_beta";
 constexpr const char *KEY_BAT_PROTECT = "bat_protect";
 constexpr const char *KEY_BAT_CAPACITY_SET = "bat_cap_set";
 constexpr const char *KEY_BAT_CAPACITY = "bat_capacity";

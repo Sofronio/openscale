@@ -56,6 +56,7 @@ Current setup pages submit byte-exact SSIDs and passwords with `preserve_edges:t
 | `auto_sleep` | bool | `true` |
 | `quick_boot` | bool | `false` |
 | `drift_max` | float | `0.05` |
+| `sdc_beta` | bool | `false`; optional SDC Beta opt-in, not created eagerly. |
 | `tap_tare` | bool | `false` |
 | `tap_timer` | bool | `false` |
 | `wow_interval` | int | `0` (off); indices 1-3 select 2-4 second sleep intervals. |
@@ -65,6 +66,8 @@ Current setup pages submit byte-exact SSIDs and passwords with `preserve_edges:t
 | `bat_reseal` | bool | `false`; persistent gauge resealing obligation, cleared only after verified cleanup. |
 
 `schema` is a `uint16_t`, currently `1`. Do not rename a key or change its stored type in place. Add an explicit migration, preserve old data until the new schema is complete, then increment the schema version.
+
+`sdc_beta` is an optional default-off boolean in the `hds` namespace. Absent, malformed, or empty values read as false through `storageGetBool()`. It is intentionally excluded from `storageHasAllSettings()` and `storageEnsureDefaults()` so adding it does not write NVS on upgrade, does not block a full-store boot, and preserves exact legacy behavior until the user enables it from the Scale menu (failed writes keep the runtime state unchanged). See `docs/sdc-beta.md`.
 
 Read stored floats as exactly four bytes. Arduino Preferences can copy a short
 blob into part of a default float. An unreadable `cal1` uses the temporary
