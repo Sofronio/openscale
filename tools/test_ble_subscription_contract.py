@@ -12,6 +12,7 @@ OUTBOUND_FUNCTIONS = (
     "sendBleHeartBeat",
     "sendBleGyro",
     "sendBleWeight",
+    "sendBleTempDiagnostic",
     "sendBleButton",
     "sendBlePowerOff",
     "sendBleLedResponse",
@@ -147,7 +148,14 @@ def main():
     for name in OUTBOUND_FUNCTIONS:
         body = function_body(ble, name)
         assert_contains(body, "bleCanNotifyCurrent(", "bleNotifyReadPacket(data, sizeof(data),")
-    if ble.count("bleNotifyReadPacket(data,") != len(OUTBOUND_FUNCTIONS):
+    weight = function_body(ble, "sendBleWeight")
+    diagnostic_start = weight.index("#if defined(HDS_SDC_RAW_DIAGNOSTIC) && HDS_SDC_RAW_DIAGNOSTIC")
+    diagnostic = weight[diagnostic_start:weight.index("#endif", diagnostic_start)]
+    assert_contains(diagnostic, "buildRawWeightPacket(data, f_current_raw_value)",
+                    "bleNotifyReadPacket(data, sizeof(data), generation)")
+    if diagnostic.count("bleNotifyReadPacket(data,") != 1:
+        raise AssertionError("raw diagnostic should send exactly one extra packet")
+    if ble.count("bleNotifyReadPacket(data,") != len(OUTBOUND_FUNCTIONS) + 1:
         raise AssertionError("outbound FFF4 notification bypasses the shared gate")
     enqueue = function_body(ble, "bleNotifyReadPacket")
     assert_contains(enqueue, "generation == bleFff4ConnectionGeneration", "bleFff4Queue.push(data, len)",

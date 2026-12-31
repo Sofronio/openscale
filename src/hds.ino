@@ -62,6 +62,7 @@ static bool grinderAutoTareScale();
 static void serviceMenuEditor();
 #include "menu.h"
 #include "ble.h"
+#include "temp_diagnostic.h"
 #include "usbcomm.h"
 #include "fuel_gauge.h"
 #include "finger_detection.h"
@@ -3060,6 +3061,9 @@ void loop() {
 #endif
           }
         }
+#if defined(HDS_SDC_TEMP_DIAGNOSTIC) && HDS_SDC_TEMP_DIAGNOSTIC && defined(ADS1115ADC)
+        serviceTempDiagnostic();
+#endif
 
         if (b_ble_enabled && bleHasLiveClient() && bleDebugMode != DEBUG_OFF) {
           if (bleDebugMode == DEBUG_SINGLE ||

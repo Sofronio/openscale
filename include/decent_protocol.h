@@ -6,6 +6,9 @@
 #include "decent_protocol_frame.h"
 
 #include "pull_ota_target.h"
+#if defined(HDS_SDC_TEMP_DIAGNOSTIC) && HDS_SDC_TEMP_DIAGNOSTIC
+#include "temp_diagnostic_math.h"
+#endif
 
 static inline bool decentRequireLength(const char *transport, size_t actual, size_t required, const char *commandName) {
   if (actual >= required) {
@@ -89,6 +92,35 @@ static inline void buildWeightPacket(byte (&data)[7]) {
   data[5] = 0x00;
   data[6] = decentPacketChecksum(data);
 }
+
+static inline void buildRawWeightPacket(byte (&data)[7], float rawWeight) {
+  byte rawByte1, rawByte2;
+  encodeWeight(rawWeight, rawByte1, rawByte2);
+
+  data[0] = modelByte;
+  data[1] = 0xCF;
+  data[2] = rawByte1;
+  data[3] = rawByte2;
+  data[4] = 0x00;
+  data[5] = 0x00;
+  data[6] = decentPacketChecksum(data);
+}
+
+#if defined(HDS_SDC_TEMP_DIAGNOSTIC) && HDS_SDC_TEMP_DIAGNOSTIC
+static inline void buildTempDiagnosticPacket(
+    byte (&data)[7], int16_t ntcTenths, int16_t mcuTenths) {
+  const uint16_t ntc = static_cast<uint16_t>(ntcTenths);
+  const uint16_t mcu = static_cast<uint16_t>(mcuTenths);
+
+  data[0] = modelByte;
+  data[1] = TempDiagnosticOpcode;
+  data[2] = (byte)((ntc >> 8) & 0xFF);
+  data[3] = (byte)(ntc & 0xFF);
+  data[4] = (byte)((mcu >> 8) & 0xFF);
+  data[5] = (byte)(mcu & 0xFF);
+  data[6] = decentPacketChecksum(data);
+}
+#endif
 
 static inline void buildButtonPacket(byte (&data)[7], int buttonNumber, int buttonShortPress) {
   data[0] = modelByte;

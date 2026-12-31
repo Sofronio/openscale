@@ -9,6 +9,9 @@
 #include "display_continuity.h"
 #include "calibration_validation.h"
 #include "integration_state.h"
+#if defined(HDS_SDC_TEMP_DIAGNOSTIC) && HDS_SDC_TEMP_DIAGNOSTIC
+#include "temp_diagnostic_state.h"
+#endif
 
 IntegrationMode activeIntegration = IntegrationMode::None;
 IntegrationMode selectedIntegration = IntegrationMode::None;
@@ -740,6 +743,9 @@ static float f_thermalDriftCompensation = 0.0f;
 static bool b_sdcBetaEnabled = false;
 static float f_presentedValue = 0.0f;
 static DisplayContinuityState displayContinuityState = {};
+#if defined(HDS_SDC_TEMP_DIAGNOSTIC) && HDS_SDC_TEMP_DIAGNOSTIC
+static TempDiagnosticState tempDiagnosticState = {};
+#endif
 
 struct ScaleDriftState {
   float referenceWeight;

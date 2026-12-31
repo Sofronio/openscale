@@ -759,7 +759,21 @@ void sendBleWeight() {
   byte data[7];
   buildWeightPacket(data);
   bleNotifyReadPacket(data, sizeof(data), generation);
+#if defined(HDS_SDC_RAW_DIAGNOSTIC) && HDS_SDC_RAW_DIAGNOSTIC
+  buildRawWeightPacket(data, f_current_raw_value);
+  bleNotifyReadPacket(data, sizeof(data), generation);
+#endif
 }
+
+#if defined(HDS_SDC_TEMP_DIAGNOSTIC) && HDS_SDC_TEMP_DIAGNOSTIC
+void sendBleTempDiagnostic() {
+  uint32_t generation;
+  if (!bleCanNotifyCurrent(&generation)) return;
+  byte data[7];
+  buildTempDiagnosticPacket(data, tempDiagnosticState.ntcTenths, tempDiagnosticState.mcuTenths);
+  bleNotifyReadPacket(data, sizeof(data), generation);
+}
+#endif
 
 void sendBleButton(int buttonNumber, int buttonShortPress) {
   uint32_t generation;
